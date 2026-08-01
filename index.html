@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>محادثة الدعم</title>
+  <style>
+    body { font-family: sans-serif; background: #f0f2f5; display: flex; justify-content: center; padding: 20px; }
+    .card { background: #fff; padding: 20px; border-radius: 10px; width: 100%; max-width: 400px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+    .hidden { display: none; }
+    input, button { width: 100%; padding: 10px; margin: 8px 0; border-radius: 5px; border: 1px solid #ccc; box-sizing: border-box; }
+    button { background: #007bff; color: white; border: none; cursor: pointer; font-weight: bold; }
+    button:hover { background: #0056b3; }
+    #chat-box { height: 250px; border: 1px solid #eee; overflow-y: auto; padding: 10px; margin-bottom: 10px; background: #fafafa; }
+    .msg { margin: 5px 0; padding: 8px 12px; border-radius: 15px; max-width: 80%; }
+    .sent { background: #dcf8c6; align-self: flex-end; margin-left: auto; }
+    .received { background: #fff; border: 1px solid #ddd; }
+  </style>
+</head>
+<body>
+
+<div class="card" id="login-section">
+  <h2>تسجيل الدخول</h2>
+  <input type="tel" id="phone-number" placeholder="أدخل رقم الهاتف (مثال: 01000000000)">
+  <button onclick="login()">دخول</button>
+</div>
+
+<div class="card hidden" id="chat-section">
+  <h2 id="user-title">الدردشة</h2>
+  <div id="chat-box"></div>
+  <input type="text" id="user-msg" placeholder="اكتب رسالتك هنا...">
+  <button onclick="sendMessage()">إرسال</button>
+</div>
+
+<!-- Firebase SDKs -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+  import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, setDoc, doc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+  import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-messaging.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBXIxSFUIrd3GuatYlT5j1Yd-qzil6A0e4",
+    authDomain: "nassem-ffd86.firebaseapp.com",
+    projectId: "nassem-ffd86",
+    storageBucket: "nassem-ffd86.firebasestorage.app",
+    messagingSenderId: "273833327170",
+    appId: "1:273833327170:web:44c0bd03f12aae570acbdb",
+    measurementId: "G-DT58Y71TX3"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  const messaging = getMessaging(app);
+
+  let currentPhone = "";
+  const vapidKey = "BDIVbINic7gsPdWAun6omY_NOHG8W3DPvH5fFzWgBpLTnO1Mk4i9Spkj8RT_twmz8kzKnsq2_7qJ_cpDqY527kc";
+
+  window.login = async function() {
+    const phone = document.getElementById("phone-number").value.trim();
+    if (!phone) return alert("يرجى إدخال رقم الهاتف");
+    
+    currentPhone = phone;
+    document.getElementById("login-section").classList.add("hidden");
+    document.getElementById("chat-section").classList.remove("hidden");
+    document.getElementById("user-title").innerText = "مرحباً: " + phone;
+
+    // طلب إذن الإشعارات وحفظ الـ Token
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission === 'granted') {
+        const token = await getToken(messaging, { vapidKey: vapidKey });
+        // حفظ توكن إشعارات المستخدم في Firestore
+        await setDoc(doc(db, "users", currentPhone), { fcmToken: token, phone: currentPhone }, { merge: true });
+      }
+    } catch (err) {
+      console.log("خطأ في إذن الإشعارات:", err);
+    }
+
+    // استماع للرسائل الخاصة بهذا الرقم
+    listenToMessages();
+  };
+
+  window.sendMessage = async function() {
+    const input = document.getElementById("user-msg");
+    const text = input.value.trim();
+    if (!text) return;
+
+    await addDoc(collection(db, "chats", currentPhone, "messages"), {
+      text: text,
+      sender: "user",
+      timestamp: new Date()
+    });
+
+    input.value = "";
+  };
+
+  function listenToMessages() {
+    const q = query(collection(db, "chats", currentPhone, "messages"), orderBy("timestamp", "asc"));
+    onSnapshot(q, (snapshot) => {
+      const chatBox = document.getElementById("chat-box");
+      chatBox.innerHTML = "";
+      snapshot.forEach(doc => {
+        const data = doc.data();
+        const div = document.createElement("div");
+        div.className = `msg ${data.sender === 'user' ? 'sent' : 'received'}`;
+        div.innerText = data.text;
+        chatBox.appendChild(div);
+      });
+      chatBox.scrollTop = chatBox.scrollHeight;
+    });
+  }
+
+  // استقبال الإشعار والموقع مفتوح
+  onMessage(messaging, (payload) => {
+    new Notification(payload.notification.title, {
+      body: payload.notification.body,
+    });
+  });
+</script>
+</body>
+</html>
+
